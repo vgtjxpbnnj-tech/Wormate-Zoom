@@ -1,0 +1,8 @@
+Package: io.wormate.zoom
+Name: WormateZoom
+Version: 1.0
+Architecture: iphoneos-arm64
+Description: Zoom out for Wormate.io
+Maintainer: ollie
+Author: ollie
+Section: Tweaks
