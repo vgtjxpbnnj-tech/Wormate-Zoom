@@ -7,21 +7,21 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Install Theos
         run: |
-          sudo apt-get update
-          sudo apt-get install -y make git curl perl clang llvm lld
-          git clone --recursive https://github.com/theos/theos /tmp/theos
-          rm -rf /tmp/theos/sdks
-          git clone --depth 1 https://github.com/theos/sdks /tmp/theos/sdks
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/theos/theos.git $THEOS
+          rm -rf $THEOS/sdks
+          git clone --depth 1 https://github.com/theos/sdks $THEOS/sdks
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          echo "$THEOS/bin" >> $GITHUB_PATH
 
       - name: Build tweak
         run: |
-          export THEOS=/tmp/theos
           make clean || true
           make package FINALPACKAGE=1
 
