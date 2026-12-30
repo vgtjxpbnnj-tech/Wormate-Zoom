@@ -1,45 +1,93 @@
 #import <Foundation/Foundation.h>
-#import <substrate.h>
 #import <dlfcn.h>
+#import <dispatch/dispatch.h>
 
-static const float kZoom = 2.0f;
+typedef void* (*fn_domain_get)(void);
+typedef void* (*fn_thread_attach)(void*);
+typedef void* (*fn_asm_open)(void*, const char*);
+typedef void* (*fn_asm_image)(void*);
+typedef void* (*fn_class_from_name)(void*, const char*, const char*);
+typedef void* (*fn_method_from_name)(void*, const char*, int);
+typedef void* (*fn_runtime_invoke)(void*, void*, void**, void**);
 
-static void (*orig_setOrtho)(void *, float);
-static void hook_setOrtho(void *i, float s) { orig_setOrtho(i, s * kZoom); }
+static fn_domain_get        p_domain_get;
+static fn_thread_attach     p_thread_attach;
+static fn_asm_open          p_asm_open;
+static fn_asm_image         p_asm_image;
+static fn_class_from_name   p_class_from_name;
+static fn_method_from_name  p_method_from_name;
+static fn_runtime_invoke    p_runtime_invoke;
 
-static void (*orig_setFOV)(void *, float);
-static void hook_setFOV(void *i, float f) { orig_setFOV(i, f * kZoom); }
+static void* g_handle;
+static void* g_camera_class;
+static void* g_m_get_main;
+static void* g_m_set_ortho;
+static int   g_ready;
 
-%ctor {
-    void *h = dlopen("/Frameworks/UnityFramework.framework/UnityFramework", RTLD_LAZY);
-    if (!h) h = dlopen("@rpath/UnityFramework.framework/UnityFramework", RTLD_LAZY);
-    if (!h) return;
+static int load_symbols(void) {
+    if (g_ready) return 1;
+    if (!g_handle) {
+        NSString* exe = [[NSBundle mainBundle] executablePath];
+        NSString* path = [[exe stringByDeletingLastPathComponent]
+            stringByAppendingPathComponent:@"Frameworks/UnityFramework.framework/UnityFramework"];
+        g_handle = dlopen(path.UTF8String, RTLD_LAZY);
+        if (!g_handle)
+            g_handle = dlopen("@rpath/UnityFramework.framework/UnityFramework", RTLD_LAZY);
+        if (!g_handle) return 0;
+    }
 
-    typedef void *(*d_get_t)(void);
-    typedef void *(*d_open_t)(void *, const char *);
-    typedef void *(*a_img_t)(void *);
-    typedef void *(*c_name_t)(void *, const char *, const char *);
-    typedef void *(*m_name_t)(void *, const char *, int);
+    p_domain_get       = (fn_domain_get)dlsym(g_handle, "il2cpp_domain_get");
+    p_thread_attach    = (fn_thread_attach)dlsym(g_handle, "il2cpp_thread_attach");
+    p_asm_open         = (fn_asm_open)dlsym(g_handle, "il2cpp_domain_assembly_open");
+    p_asm_image        = (fn_asm_image)dlsym(g_handle, "il2cpp_assembly_get_image");
+    p_class_from_name  = (fn_class_from_name)dlsym(g_handle, "il2cpp_class_from_name");
+    p_method_from_name = (fn_method_from_name)dlsym(g_handle, "il2cpp_class_get_method_from_name");
+    p_runtime_invoke   = (fn_runtime_invoke)dlsym(g_handle, "il2cpp_runtime_invoke");
 
-    d_get_t  d_get  = (d_get_t)dlsym(h, "il2cpp_domain_get");
-    d_open_t d_open = (d_open_t)dlsym(h, "il2cpp_domain_assembly_open");
-    a_img_t  a_img  = (a_img_t)dlsym(h, "il2cpp_assembly_get_image");
-    c_name_t c_name = (c_name_t)dlsym(h, "il2cpp_class_from_name");
-    m_name_t m_name = (m_name_t)dlsym(h, "il2cpp_class_get_method_from_name");
+    if (!p_domain_get || !p_thread_attach || !p_asm_open || !p_asm_image ||
+        !p_class_from_name || !p_method_from_name || !p_runtime_invoke) return 0;
 
-    if (!d_get || !d_open || !a_img || !c_name || !m_name) return;
+    void* domain = p_domain_get();
+    if (!domain) return 0;
+    p_thread_attach(domain);
 
-    void *dom   = d_get();
-    void *asm_  = d_open(dom, "Assembly-CSharp.dll");
-    if (!asm_) return;
-    void *img   = a_img(asm_);
-    if (!img) return;
-    void *klass = c_name(img, "UnityEngine", "Camera");
-    if (!klass) return;
+    void* asm_ = p_asm_open(domain, "Assembly-CSharp.dll");
+    if (!asm_) return 0;
+    void* img = p_asm_image(asm_);
+    if (!img) return 0;
 
-    void *mo = m_name(klass, "set_orthographicSize", 1);
-    if (mo) { void *p = *(void **)mo; if (p) MSHookFunction(p, (void *)hook_setOrtho, (void **)&orig_setOrtho); }
+    g_camera_class = p_class_from_name(img, "UnityEngine", "Camera");
+    if (!g_camera_class) return 0;
 
-    void *mf = m_name(klass, "set_fieldOfView", 1);
-    if (mf) { void *p = *(void **)mf; if (p) MSHookFunction(p, (void *)hook_setFOV, (void **)&orig_setFOV); }
+    g_m_get_main  = p_method_from_name(g_camera_class, "get_main", 0);
+    g_m_set_ortho = p_method_from_name(g_camera_class, "set_orthographicSize", 1);
+    if (!g_m_get_main || !g_m_set_ortho) return 0;
+
+    g_ready = 1;
+    return 1;
+}
+
+static void apply_zoom(void) {
+    if (!load_symbols()) return;
+
+    void* camera = p_runtime_invoke(g_m_get_main, NULL, NULL, NULL);
+    if (!camera) return;
+
+    float size = 12.0f;
+    void* params[1] = { &size };
+    p_runtime_invoke(g_m_set_ortho, camera, params, NULL);
+}
+
+__attribute__((constructor)) static void wormate_zoom_init(void) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        apply_zoom();
+
+        dispatch_source_t timer = dispatch_source_create(
+            DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0),
+                                  50 * NSEC_PER_MSEC, 10 * NSEC_PER_MSEC);
+        dispatch_source_set_event_handler(timer, ^{ apply_zoom(); });
+        dispatch_resume(timer);
+    });
 }
