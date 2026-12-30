@@ -15,8 +15,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y make git curl perl clang llvm lld
-          git clone --recursive https://github.com/theos/sdks /tmp/sdks
           git clone --recursive https://github.com/theos/theos /tmp/theos
+          git clone --depth 1 https://github.com/theos/sdks /tmp/theos/sdks
 
       - name: Build tweak
         run: |
