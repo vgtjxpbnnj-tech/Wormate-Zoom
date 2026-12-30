@@ -1,0 +1,38 @@
+name: Build Dylib
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make git curl perl clang llvm lld
+          git clone --recursive https://github.com/theos/sdks /tmp/sdks
+          git clone --recursive https://github.com/theos/theos /tmp/theos
+
+      - name: Build tweak
+        run: |
+          export THEOS=/tmp/theos
+          make clean || true
+          make package FINALPACKAGE=1
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          find .theos -name "*.dylib" -exec cp {} out/ \;
+          find packages -name "*.deb" -exec cp {} out/ \;
+          ls -la out/
+
+      - name: Upload dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: WormateZoom-dylib
+          path: out/*.dylib
