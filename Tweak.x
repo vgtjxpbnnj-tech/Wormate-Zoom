@@ -51,12 +51,20 @@ static int load_symbols(void) {
     if (!domain) return 0;
     p_thread_attach(domain);
 
-    void* asm_ = p_asm_open(domain, "Assembly-CSharp.dll");
-    if (!asm_) return 0;
-    void* img = p_asm_image(asm_);
-    if (!img) return 0;
+    const char* asm_names[] = {
+        "UnityEngine.CoreModule.dll",
+        "UnityEngine.dll",
+        "Assembly-CSharp.dll",
+        NULL
+    };
 
-    g_camera_class = p_class_from_name(img, "UnityEngine", "Camera");
+    for (int i = 0; asm_names[i] != NULL && !g_camera_class; i++) {
+        void* asm_ = p_asm_open(domain, asm_names[i]);
+        if (!asm_) continue;
+        void* img = p_asm_image(asm_);
+        if (!img) continue;
+        g_camera_class = p_class_from_name(img, "UnityEngine", "Camera");
+    }
     if (!g_camera_class) return 0;
 
     g_m_get_main  = p_method_from_name(g_camera_class, "get_main", 0);
