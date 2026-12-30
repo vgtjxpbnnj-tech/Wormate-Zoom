@@ -7,19 +7,17 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Theos
         run: |
-          sudo apt-get update
-          sudo apt-get install -y make git curl perl clang llvm lld
+          brew install ldid
           export THEOS=$HOME/theos
           git clone --recursive https://github.com/theos/theos.git $THEOS
           rm -rf $THEOS/sdks
           git clone --depth 1 https://github.com/theos/sdks $THEOS/sdks
-          $THEOS/bin/install-toolchain || true
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
 
